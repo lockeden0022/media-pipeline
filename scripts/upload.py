@@ -6,7 +6,8 @@ Usage:
 
 Env:
   TG_API_ID, TG_API_HASH
-  TG_BOT_TOKEN (bot 1) + optional TG_BOT_TOKEN_2..TG_BOT_TOKEN_4, or TG_BOT_TOKENS comma-separated.
+  TG_BOT_TOKENS: any number of bot tokens, separated by commas, spaces or new lines (one secret for the whole pool),
+  plus the older TG_BOT_TOKEN and TG_BOT_TOKEN_2..TG_BOT_TOKEN_N (duplicates are ignored).
   TG_SESSION_STRING fallback when no bot token at all.
 """
 import argparse
@@ -37,11 +38,18 @@ def human(n: float) -> str:
     return f"{n:.1f}GB"
 
 
+TOKEN_RE = re.compile(r"\d{5,}:[A-Za-z0-9_-]{30,}")
+
+
 def collect_tokens() -> list:
     tokens = []
     blob = os.environ.get("TG_BOT_TOKENS", "").strip()
     if blob:
-        tokens.extend(t.strip() for t in blob.split(",") if t.strip())
+        items = [t for t in re.split(r"[\s,;]+", blob) if t]
+        bad = [t for t in items if not TOKEN_RE.fullmatch(t)]
+        if bad:
+            print(f"[upload] TG_BOT_TOKENS: skipped {len(bad)} entr{'y' if len(bad) == 1 else 'ies'} that do not look like a bot token", flush=True)
+        tokens.extend(t for t in items if TOKEN_RE.fullmatch(t) and t not in tokens)
     first = os.environ.get("TG_BOT_TOKEN", "").strip()
     if first and first not in tokens:
         tokens.insert(0, first)
@@ -202,7 +210,7 @@ async def main() -> int:
         clients.append(Client("leech-runner", api_id=api_id, api_hash=api_hash, session_string=session,
                               in_memory=True, no_updates=True, sleep_threshold=900))
 
-    print(f"[upload] {len(clients)} uploader(s) for {len(args.parts)} part(s)", flush=True)
+    print(f"[upload] {len(tokens)} bot token(s) in the pool, {len(clients)} uploader(s) for {len(args.parts)} part(s)", flush=True)
     results = [None] * len(args.parts)
     UPLOAD_TOTAL["bytes"] = sum(os.path.getsize(p) for p in args.parts)
     report_upload_progress(0)
